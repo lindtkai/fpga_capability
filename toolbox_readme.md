@@ -5,6 +5,7 @@
 > 主代码：`src/gen_gui.py`（16 个 Tab）+ `src/gen_inst.py`（后端算法）+ `src/app_config.py`（全局配置）
 > 主题：ttkbootstrap 现代化卡片式 UI
 > 语言：中文 / English（UI 文案全中文）
+> **每次启动标题栏右侧随机显示一条 FPGA 经验 Tips**
 
 ---
 
@@ -55,7 +56,7 @@ cd /path/to/tool
 | #  | Tab         | 主要用途                  | 关键后端模块           |
 | -- | ----------- | ------------------------- | ---------------------- |
 | 1  | ⚡ 例化模板 | Verilog/SV 模板生成       | `gen_inst.parse_file` / `generate_templates` |
-| 2  | 工程压缩    | Vivado 工程打包 / 归档    | `gen_inst.compress_project` / `archive_project` |
+| 2  | 工程压缩    | Vivado 工程打包 / 归档 / 整理为 Git 工程 | `gen_inst.compress_project` / `archive_project` / `organize_project_to_git` |
 | 3  | 🔀 Git 提交 | 仓库初始化 / 提交 / 推送  | `subprocess.run(git ...)`（安全重试 WinError 32）|
 | 4  | 🇨🇳 国产化  | Vivado → 国产 FPGA 厂商   | `t4_execute()`（IP 重打包 / tcl 改写）|
 | 5  | 代码整理    | Verilog/SV 风格规范化     | `gen_inst.format_fpga_code` |
@@ -102,28 +103,32 @@ cd /path/to/tool
 ## Tab 2 — 工程压缩
 
 ### 功能
-把 Vivado 工程目录（源码 + 约束 + IP + 工程文件）压缩成一份归档，体积通常是原工程的 1/10 到 1/50，方便备份 / 移交 / 上传 Git。
+把 Vivado 工程目录（源码 + 约束 + IP + 工程文件）压缩成一份归档或整理为 Git 友好工程，体积通常是原工程的 1/10 到 1/50，方便备份 / 移交 / 上传 Git。
 
 ### 能力
 - 一键 7z 压缩（自动排除 `.Xil/`、`.log`、`.jou`、`.cache/`、`synth_1/`、`impl_1/`）
 - 输出文件名带时间戳：`vivado_xxx_20260624_1820.7z`
-- 「压缩」 vs 「归档」两种模式：
+- 「压缩」vs「归档」vs「整理为 Git 工程」三种模式：
   - **压缩**：体积最小，但解压后需 Vivado 重新生成 .Xil 缓存
   - **归档**：保留完整 Vivado 元数据，开箱即用
+  - **整理为 Git 工程**：新建目录，按规范重组项目结构（`src/` `xdc/` `ip_repo/` `tcl/` `project/bd/`），自动生成 `recreate_project.tcl` + `recreate_block_design.tcl`，可通过 Vivado 一键还原；同时处理自定义 IP 归拢、BD 保留、空目录清理、.lock/.jou 过滤
 - 干跑预览（`dry_run`）：先列出会被压缩的文件清单 + 预估大小
 - **可选自动 Export Hardware**：压缩前自动跑一次 Vivado `export_simulation / export_hardware`
 - 自动生成 `.gitignore`（FPGA 工程专用）
 
 ### 怎么用
 1. 「工程压缩」Tab → 选 Vivado 工程根目录（含 `.xpr` 文件的目录）
-2. 选压缩模式：「压缩」或「归档」
+2. 选模式：「压缩」「归档」或「整理为 Git 工程」
 3. 勾选「干跑预览」先看清单（不勾 = 直接出 `.7z`）
 4. Vivado 路径和版本自动从 ⚙设置 Tab 读取为下拉
-6. 完成后日志显示「✔ 文件数 1234，压缩后 12.3 MB（节省 87%）」
+5. 完成后日志显示「✔ 文件数 1234，压缩后 12.3 MB（节省 87%）」
+6. **Git 工程模式**：产出可直接 `git init` + `git push`，Vivado 用 `tcl/recreate_project.tcl` 还原
 
 ---
 
 ## Tab 3 — 🔀 Git 提交
+
+> 💡 **推荐工作流**：先用 Tab 2「整理为 Git 工程」重组项目 → 再切到 Tab 3 初始化仓库并提交。
 
 ### 功能
 简化 Git 日常使用：登录、初始化、提交、推送，尤其针对内网 GitLab / 临时账户。
