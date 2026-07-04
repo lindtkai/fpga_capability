@@ -636,26 +636,40 @@ def run_gui():
              bg=C['card'], fg=C['sub'],
              font=(F, 9)).pack(anchor='w')
 
-    # 右侧: 状态徽章 + 版本
+    # 随机 FPGA 小 Tips (每次打开一句)
+    _FPGA_TIPS = [
+        "💡 先仿真再板级，先写 Testbench 再写 RTL",
+        "💡 时序是物理，不是数字——读懂数据手册再画模块",
+        "💡 避免隐式锁存器，else 分支和 default 永远要补全",
+        "💡 跨时钟域用 FIFO 或同步器，不要打赌亚稳态不会发生",
+        "💡 一个 always 块只干一件事，不要混着写",
+        "💡 异步复位同步释放，避免恢复移除时间违例",
+        "💡 不要把 X 当真，propagate 到最后只会坑自己",
+        "💡 约束文件不是摆设，不加 XDC 综合工具就是瞎子",
+        "💡 管脚锁定前先检查 bank 电压，7 系和 Ultra 系别混用",
+        "💡 状态机用独热码还是二进制？看资源还是看速度，选准再写",
+        "💡 不要用除法器，除非你知道综合工具能把它变成什么",
+        "💡 时钟域画边界，CDC 路径越清晰，后期调试越轻松",
+        "💡 资源报告是冰山一角，看看 Slice LUT 里有多少用的是 MUX",
+        "💡 综合警告不能无视，一个逻辑锥被优化掉，可能就是 bug",
+        "💡 同一个模块在 UG 和 DS 里参数不一致，以 DS 为准",
+        "💡 每个 bit 文件必须知道对应哪个 git hash——养成版本管理习惯",
+        "💡 芯片价格比 debug 时间便宜，先上 ILA 再猜",
+        "💡 先做好 Floorplan，再怪 Placement 不好看",
+        "💡 generate 里别写组合逻辑，出来的是层次地狱",
+        "💡 设计复杂度 = 状态机数量 + 跨时钟域数量 + 你以为是 0 的输入",
+    ]
+    import random
+    _tip_text = random.choice(_FPGA_TIPS)
+
+    # 右侧: 小 Tips 区域
     right_box = tk.Frame(header, bg=C['card'])
     right_box.pack(side='right', anchor='e', padx=18, pady=14)
 
-    # 版本标签
-    tk.Label(right_box, text='v5.0', bg=C['card'], fg=C['sub'],
-             font=(F, 9)).pack(side='right', padx=(10, 0))
+    tip_label = tk.Label(right_box, text=_tip_text, bg=C['card'],
+                         fg=C['sub'], font=(F, 9))
+    tip_label.pack(side='right')
 
-    # 绿色徽章
-    badge_frame = tk.Frame(right_box, bg='#e6f4ec',
-                           highlightbackground='#b8e0c7',
-                           highlightthickness=1, bd=0)
-    badge_frame.pack(side='right', padx=2)
-    # 绿色圆点 (用 Label 模拟)
-    dot = tk.Canvas(badge_frame, width=10, height=10, bg='#e6f4ec',
-                    highlightthickness=0, bd=0)
-    dot.create_oval(2, 2, 8, 8, fill=C['green'], outline='')
-    dot.pack(side='left', padx=(8, 4), pady=6)
-    tk.Label(badge_frame, text='就绪', bg='#e6f4ec', fg=C['green'],
-             font=(F, 9, 'bold')).pack(side='left', padx=(0, 10), pady=6)
 
     # ═══ Notebook 容器 (单独白卡片包裹, 让 Tab 与内容成为一体) ═══
     body_bg = tk.Frame(root, bg=C['bg'])
