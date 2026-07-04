@@ -597,9 +597,7 @@ def run_gui():
     header_bg.pack(side='top', fill='x', padx=14, pady=(14, 0))
 
     # 白色卡片 + 投影感 (用双层 Frame 模拟)
-    header = tk.Frame(header_bg, bg=C['card'],
-                      highlightbackground=C['bd'],
-                      highlightthickness=1, bd=0)
+    header = tk.Frame(header_bg, bg=C['card'], bd=0)
     header.pack(side='top', fill='x')
 
     # 左侧: 标题区
