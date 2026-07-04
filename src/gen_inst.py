@@ -974,6 +974,13 @@ puts ">>> Vivado export done."
 # ════════════════════════════════════════════════════════════════════════
 #  BD Tcl 检查与补全 (基于 FPGA_GIT_GUIDE.md 规范)
 # ════════════════════════════════════════════════════════════════════════
+
+# 递归扫描时跳过的 Vivado 自动生成目录
+_WALK_SKIP_DIRS = {'.git', '.runs', '.cache', '.gen', '.sdk', '.tmp', '.hw',
+                   '.sim', 'ip_user_files', '.Xil', 'hls', 'incremental_db',
+                   'NA', 'ip_project'}
+
+
 def _parse_vivado_ver(ver_str):
     """从 'Vivado v2023.2 ...' 解析出版本号元组 (2023, 2)"""
     if not ver_str:
@@ -985,25 +992,17 @@ def _parse_vivado_ver(ver_str):
 
 
 def _scan_bd_files(root_dir):
-    """扫描工程目录及 project/ 子目录, 返回所有 .bd 文件路径列表"""
+    """递归扫描工程目录, 返回所有 .bd 文件路径列表 (跳过 Vivado 自动生成目录)"""
     root = os.path.abspath(root_dir)
     bd_files = []
-    # 优先看 project/ 子目录
-    candidates = [root]
-    proj_dir = os.path.join(root, 'project')
-    if os.path.isdir(proj_dir):
-        candidates.append(proj_dir)
-    # 也扫描 bd/ 子目录 (FPGA_GIT_GUIDE.md 第6章规定)
-    bd_dir = os.path.join(root, 'bd')
-    if os.path.isdir(bd_dir):
-        candidates.append(bd_dir)
-    for cdir in candidates:
-        try:
-            for entry in os.scandir(cdir):
-                if entry.is_file() and entry.name.endswith('.bd'):
-                    bd_files.append(entry.path)
-        except OSError:
-            pass
+    try:
+        for dp, dns, fns in os.walk(root):
+            dns[:] = [d for d in dns if d not in _WALK_SKIP_DIRS]
+            for fn in fns:
+                if fn.endswith('.bd'):
+                    bd_files.append(os.path.join(dp, fn))
+    except OSError:
+        pass
     return bd_files
 
 
@@ -1334,68 +1333,91 @@ def _supplement_gitkeep(dir_path, note=''):
 
 
 def _scan_xdc_files(root_dir):
-    """扫描工程目录及 project/ 子目录的 .xdc 文件"""
+    """递归扫描工程目录的 .xdc 文件 (跳过 Vivado 自动生成目录)"""
     root = os.path.abspath(root_dir)
     xdc_files = []
-    candidates = [root, os.path.join(root, 'project'),
-                  os.path.join(root, 'src'), os.path.join(root, 'hdl'),
-                  os.path.join(root, 'constraints')]
-    for cdir in candidates:
-        if not os.path.isdir(cdir):
-            continue
-        try:
-            for entry in os.scandir(cdir):
-                if entry.is_file() and entry.name.lower().endswith('.xdc'):
-                    xdc_files.append(entry.path)
-        except OSError:
-            pass
+    try:
+        for dp, dns, fns in os.walk(root):
+            dns[:] = [d for d in dns if d not in _WALK_SKIP_DIRS]
+            for fn in fns:
+                if fn.lower().endswith('.xdc'):
+                    xdc_files.append(os.path.join(dp, fn))
+    except OSError:
+        pass
     return xdc_files
 
 
 def _scan_app_files(root_dir):
-    """扫描工程目录的 app 文件 (.elf / .hdf / .xsa)"""
+    """递归扫描工程目录的 app 文件 (.elf / .hdf / .xsa, 跳过 Vivado 自动生成目录)"""
     root = os.path.abspath(root_dir)
     app_files = []
-    candidates = [root, os.path.join(root, 'project'),
-                  os.path.join(root, 'release'), os.path.join(root, 'app')]
-    for cdir in candidates:
-        if not os.path.isdir(cdir):
-            continue
-        try:
-            for entry in os.scandir(cdir):
-                if entry.is_file() and entry.name.lower().endswith(
-                        ('.elf', '.hdf', '.xsa')):
-                    app_files.append(entry.path)
-        except OSError:
-            pass
+    try:
+        for dp, dns, fns in os.walk(root):
+            dns[:] = [d for d in dns if d not in _WALK_SKIP_DIRS]
+            for fn in fns:
+                if fn.lower().endswith(('.elf', '.hdf', '.xsa')):
+                    app_files.append(os.path.join(dp, fn))
+    except OSError:
+        pass
     return app_files
 
 
-def _try_vivado_export_bd_tcl(bd_path, tcl_out, vivado_bin=None, xpr_path=None):
-    """调用 Vivado 生成 BD tcl, 失败时返回 (False, error_msg)"""
+def _try_vivado_export_bd_tcl(bd_path, tcl_out, vivado_bin=None, xpr_path=None,
+                                hdf_out=None, xsa_out=None):
+    """调用 Vivado 生成 BD tcl + HDF/XSA, 失败时返回 (False, error_msg)
+
+    参数:
+        bd_path: BD 文件路径
+        tcl_out: BD Tcl 输出路径 (write_bd_tcl 目标)
+        vivado_bin: Vivado 可执行文件或 bin 目录路径
+        xpr_path: .xpr 工程文件路径
+        hdf_out: HDF/XSA 输出路径 (write_hw_platform/write_hwdef 目标)
+        xsa_out: XSA 输出路径 (write_hw_platform 目标)
+    """
     if not vivado_bin:
         vivado_exe = 'vivado'
     else:
         vivado_exe = os.path.join(vivado_bin, 'vivado')
         if not os.path.isfile(vivado_exe) and not os.path.isfile(vivado_exe + '.bat'):
-            return False, f'未找到 vivado: {vivado_bin}'
+            # 可能是完整可执行文件路径, 直接使用
+            if os.path.isfile(vivado_bin) or os.path.isfile(vivado_bin + '.bat'):
+                vivado_exe = vivado_bin
+            else:
+                return False, f'未找到 vivado: {vivado_bin}'
 
     bd_name = os.path.splitext(os.path.basename(bd_path))[0]
     if xpr_path and os.path.isfile(xpr_path):
-        # 通过 .xpr 打开工程, 再导出 BD
-        tcl = (f'open_project {{{xpr_path}}}\n'
-               f'set bd_files [get_files -filter {{FILE_TYPE == "Block Designs"}}]\n'
-               f'foreach bd $bd_files {{\n'
-               f'  set name [file rootname [file tail $bd]]\n'
-               f'  set out  [file join [file dirname [info script]] "${{name}}.tcl"]\n'
-               f'  write_bd_tcl -force $out\n'
-               f'  puts "Exported: $out"\n'
-               f'}}\n'
-               f'close_project\n')
+        # 通过 .xpr 打开工程, 导出 BD Tcl + HDF/XSA (一次 Vivado session 完成)
+        tcl_lines = [f'open_project {{{xpr_path}}}']
+        tcl_lines.append(
+            f'set bd_files [get_files -filter {{FILE_TYPE == "Block Designs"}}]')
+        tcl_lines.append('foreach bd $bd_files {')
+        tcl_lines.append('  set name [file rootname [file tail $bd]]')
+        tcl_lines.append(
+            f'  set out  [file join [file dirname [info script]] "${{name}}.tcl"]')
+        tcl_lines.append('  write_bd_tcl -force $out')
+        tcl_lines.append('  puts "BD_TCL_OK: $out"')
+        tcl_lines.append('}')
+
+        # HDF/XSA 导出 (参考 tab4 国产化的 Vivado batch 模式)
+        if hdf_out or xsa_out:
+            if xsa_out:
+                tcl_lines.append(
+                    f'if {{[catch {{write_hw_platform -fixed -force -file {{{xsa_out}}}}} err]}} {{')
+                tcl_lines.append('  puts "WARNING: write_hw_platform: $err"')
+                tcl_lines.append('} else { puts "HDF_XSA_OK: xsa" }')
+            if hdf_out and hdf_out != xsa_out:
+                tcl_lines.append(
+                    f'if {{[catch {{write_hwdef -force -file {{{hdf_out}}}}} err]}} {{')
+                tcl_lines.append('  puts "WARNING: write_hwdef: $err"')
+                tcl_lines.append('} else { puts "HDF_XSA_OK: hdf" }')
+
+        tcl_lines.append('close_project')
+        tcl = '\n'.join(tcl_lines) + '\n'
         try:
             r = subprocess.run([vivado_exe, '-mode', 'batch', '-source', '-'],
                                input=tcl, capture_output=True, text=True,
-                               timeout=180)
+                               timeout=300)
             return r.returncode == 0, r.stderr or r.stdout
         except Exception as e:
             return False, str(e)
@@ -1469,18 +1491,15 @@ def audit_project(root_dir, vivado_bin=None, vivado_ver_str='', project_part=Non
     xdc_files = _scan_xdc_files(root)
     app_files = _scan_app_files(root)
     has_ip_repo = os.path.isdir(os.path.join(root, 'ip_repo'))
+    # 递归扫描所有自定义 IP (含 component.xml 的目录, 跳过 Vivado 内部目录)
     custom_ip_dirs = []
-    for parent in [os.path.join(root, 'ip_repo'), root]:
-        if not os.path.isdir(parent):
-            continue
-        try:
-            for d in os.listdir(parent):
-                dp = os.path.join(parent, d)
-                if (os.path.isdir(dp)
-                        and os.path.isfile(os.path.join(dp, 'component.xml'))):
-                    custom_ip_dirs.append(dp)
-        except OSError:
-            pass
+    try:
+        for dp, dns, fns in os.walk(root):
+            dns[:] = [d for d in dns if d not in _WALK_SKIP_DIRS]
+            if 'component.xml' in fns:
+                custom_ip_dirs.append(dp)
+    except OSError:
+        pass
     summary['bd_count'] = len(bd_files)
     summary['xdc_count'] = len(xdc_files)
     summary['app_count'] = len(app_files)
@@ -1636,19 +1655,15 @@ def check_and_supplement_bd_tcl(root_dir, vivado_bin=None, vivado_ver_str='',
     xdc_files = _scan_xdc_files(root)
     app_files = _scan_app_files(root)
     has_ip_repo = os.path.isdir(os.path.join(root, 'ip_repo'))
-    # 检测自定义 IP (有 packaged_ip/component.xml)
+    # 递归扫描所有自定义 IP (含 component.xml 的目录, 跳过 Vivado 内部目录)
     custom_ip_dirs = []
-    for parent in [os.path.join(root, 'ip_repo'), root]:
-        if not os.path.isdir(parent):
-            continue
-        try:
-            for d in os.listdir(parent):
-                dp = os.path.join(parent, d)
-                if (os.path.isdir(dp)
-                        and os.path.isfile(os.path.join(dp, 'component.xml'))):
-                    custom_ip_dirs.append(dp)
-        except OSError:
-            pass
+    try:
+        for dp, dns, fns in os.walk(root):
+            dns[:] = [d for d in dns if d not in _WALK_SKIP_DIRS]
+            if 'component.xml' in fns:
+                custom_ip_dirs.append(dp)
+    except OSError:
+        pass
 
     log_lines.append(f'  工程: {proj_name}' + (' (BD 工程)' if bd_files else ''))
     log_lines.append(f'  .xpr: {"有" if xpr_path else "无"}  '
@@ -1667,7 +1682,7 @@ def check_and_supplement_bd_tcl(root_dir, vivado_bin=None, vivado_ver_str='',
     for dname, desc in required_dirs:
         dpath = os.path.join(root, dname)
         if os.path.isdir(dpath):
-            log_lines.append(f'  ✓ {dname}/  {desc}')
+            log_lines.append(f'  [OK] {dname}/  {desc}')
         elif _skipped(f'目录|{dname}/'):
             log_lines.append(f'  · 用户跳过: {dname}/  ({desc})')
         else:
@@ -1680,7 +1695,7 @@ def check_and_supplement_bd_tcl(root_dir, vivado_bin=None, vivado_ver_str='',
                 log_lines.append(f'  [新建] {dname}/  ({desc})')
                 generated.append(gitkeep)
             except OSError as e:
-                log_lines.append(f'  ✗ {dname}/  创建失败: {e}')
+                log_lines.append(f'  [MISS] {dname}/  创建失败: {e}')
 
     tcl_dir = os.path.join(root, 'tcl')
 
@@ -1692,20 +1707,34 @@ def check_and_supplement_bd_tcl(root_dir, vivado_bin=None, vivado_ver_str='',
     first_bd = (os.path.splitext(os.path.basename(bd_files[0]))[0]
                 if bd_files else 'design_1')
     if os.path.isfile(bd_tcl):
-        log_lines.append(f'  ✓ tcl/recreate_block_design.tcl')
+        log_lines.append(f'  [OK] tcl/recreate_block_design.tcl')
     elif _skipped('tcl 脚本|tcl/recreate_block_design.tcl'):
         log_lines.append(f'  · 用户跳过: tcl/recreate_block_design.tcl')
     elif bd_files:
-        log_lines.append(f'  ✗ 缺少: tcl/recreate_block_design.tcl (BD 工程必须)')
+        log_lines.append(f'  [MISS] 缺少: tcl/recreate_block_design.tcl (BD 工程必须)')
         success = False
         if xpr_path and vivado_bin:
-            log_lines.append(f'    [尝试] 用 Vivado 导出 BD tcl ...')
+            log_lines.append(f'    [尝试] 用 Vivado 导出 BD tcl + HDF/XSA ...')
+            app_dir = os.path.join(root, 'app')
+            os.makedirs(app_dir, exist_ok=True)
+            hdf_out = os.path.join(app_dir, f'{proj_name}.hdf')
+            xsa_out = os.path.join(app_dir, f'{proj_name}.xsa')
             ok, msg = _try_vivado_export_bd_tcl(
-                bd_files[0], bd_tcl, vivado_bin, xpr_path)
+                bd_files[0], bd_tcl, vivado_bin, xpr_path,
+                hdf_out=hdf_out, xsa_out=xsa_out)
             if ok and os.path.isfile(bd_tcl):
-                log_lines.append(f'    [成功] Vivado 导出完成')
+                log_lines.append(f'    [成功] Vivado BD Tcl 导出完成')
                 generated.append(bd_tcl)
                 success = True
+                # 检查 HDF/XSA 是否一并导出
+                if xsa_out and os.path.exists(xsa_out) and os.path.getsize(xsa_out) > 0:
+                    log_lines.append(f'    [成功] XSA 导出: app/{os.path.basename(xsa_out)}')
+                    generated.append(xsa_out)
+                if hdf_out and os.path.exists(hdf_out) and os.path.getsize(hdf_out) > 0:
+                    log_lines.append(f'    [成功] HDF 导出: app/{os.path.basename(hdf_out)}')
+                    generated.append(hdf_out)
+                if not (os.path.exists(xsa_out) or os.path.exists(hdf_out)):
+                    log_lines.append(f'    [提示] BD Tcl 已导出, HDF/XSA 未生成 (可能不含硬件平台)')
             else:
                 log_lines.append(f'    [失败] Vivado 导出失败, 改用规则补全')
                 log_lines.append(f'            {str(msg)[:200]}')
@@ -1728,11 +1757,11 @@ def check_and_supplement_bd_tcl(root_dir, vivado_bin=None, vivado_ver_str='',
     # 2.2 recreate_project.tcl
     proj_tcl = os.path.join(tcl_dir, 'recreate_project.tcl')
     if os.path.isfile(proj_tcl):
-        log_lines.append(f'  ✓ tcl/recreate_project.tcl')
+        log_lines.append(f'  [OK] tcl/recreate_project.tcl')
     elif _skipped('tcl 脚本|tcl/recreate_project.tcl'):
         log_lines.append(f'  · 用户跳过: tcl/recreate_project.tcl')
     else:
-        log_lines.append(f'  ✗ 缺少: tcl/recreate_project.tcl')
+        log_lines.append(f'  [MISS] 缺少: tcl/recreate_project.tcl')
         ok, result = _supplement_recreate_project_tcl(
             proj_tcl, proj_name, project_part, vivado_ver_str, first_bd)
         if ok:
@@ -1747,11 +1776,11 @@ def check_and_supplement_bd_tcl(root_dir, vivado_bin=None, vivado_ver_str='',
     # 2.3 package_project.tcl
     pkg_tcl = os.path.join(tcl_dir, 'package_project.tcl')
     if os.path.isfile(pkg_tcl):
-        log_lines.append(f'  ✓ tcl/package_project.tcl')
+        log_lines.append(f'  [OK] tcl/package_project.tcl')
     elif _skipped('tcl 脚本|tcl/package_project.tcl'):
         log_lines.append(f'  · 用户跳过: tcl/package_project.tcl')
     else:
-        log_lines.append(f'  ✗ 缺少: tcl/package_project.tcl')
+        log_lines.append(f'  [MISS] 缺少: tcl/package_project.tcl')
         ok, result = _supplement_package_project_tcl(
             pkg_tcl, proj_name, project_part, vivado_ver_str)
         if ok:
@@ -1768,11 +1797,11 @@ def check_and_supplement_bd_tcl(root_dir, vivado_bin=None, vivado_ver_str='',
         ip_name = os.path.basename(ip_dir)
         ip_tcl = os.path.join(ip_dir, 'tcl', 'recreate_ip.tcl')
         if os.path.isfile(ip_tcl):
-            log_lines.append(f'  ✓ ip_repo/{ip_name}/tcl/recreate_ip.tcl')
+            log_lines.append(f'  [OK] ip_repo/{ip_name}/tcl/recreate_ip.tcl')
         elif _skipped(f'IP 脚本|ip_repo/{ip_name}/tcl/recreate_ip.tcl'):
             log_lines.append(f'  · 用户跳过: ip_repo/{ip_name}/tcl/recreate_ip.tcl')
         else:
-            log_lines.append(f'  ✗ 缺少: ip_repo/{ip_name}/tcl/recreate_ip.tcl')
+            log_lines.append(f'  [MISS] 缺少: ip_repo/{ip_name}/tcl/recreate_ip.tcl')
             # 为该 IP 创建 tcl/ 目录 + 骨架
             os.makedirs(os.path.dirname(ip_tcl), exist_ok=True)
             tpl = f'''# ════════════════════════════════════════════════════════════════
@@ -1816,11 +1845,11 @@ puts ">>> IP 重建完成: $ip_name"
     log_lines.append('  ── 文档检查 ──')
     readme_path = os.path.join(root, 'README.md')
     if os.path.isfile(readme_path):
-        log_lines.append(f'  ✓ README.md')
+        log_lines.append(f'  [OK] README.md')
     elif _skipped('文档|README.md'):
         log_lines.append(f'  · 用户跳过: README.md')
     else:
-        log_lines.append(f'  ✗ 缺少: README.md (依据 3.1 节末)')
+        log_lines.append(f'  [MISS] 缺少: README.md (依据 3.1 节末)')
         bd_names = [os.path.splitext(os.path.basename(b))[0] for b in bd_files]
         ok, result = _supplement_readme_md(
             readme_path, proj_name, vivado_ver_str, bd_names, has_ip_repo)
@@ -1834,11 +1863,11 @@ puts ">>> IP 重建完成: $ip_name"
     # ────────── 4. .gitignore 补全 ──────────
     gitignore_path = os.path.join(root, '.gitignore')
     if os.path.isfile(gitignore_path):
-        log_lines.append(f'  ✓ .gitignore')
+        log_lines.append(f'  [OK] .gitignore')
     elif _skipped('配置|.gitignore'):
         log_lines.append(f'  · 用户跳过: .gitignore')
     else:
-        log_lines.append(f'  ✗ 缺少: .gitignore (依据 3.2 节)')
+        log_lines.append(f'  [MISS] 缺少: .gitignore (依据 3.2 节)')
         gi = '''# FPGA Toolbox 推荐的 Vivado .gitignore (依据 FPGA_GIT_GUIDE.md 3.2 节)
 # Vivado 自动生成的文件和目录
 project/
@@ -1908,6 +1937,33 @@ ip_project/
 # ════════════════════════════════════════════════════════════════════════
 #  整理为 Git 工程 (新建文件夹, 不破坏原工程, 依据 FPGA_GIT_GUIDE.md)
 # ════════════════════════════════════════════════════════════════════════
+
+def _remove_empty_dirs(root_dir, log=None):
+    """递归删除空目录 (bottom-up), 多轮迭代确保父目录也被清理"""
+    total_removed = 0
+    try:
+        while True:
+            removed = 0
+            for dp, dns, fns in os.walk(root_dir, topdown=False):
+                if dp == root_dir:
+                    continue
+                if '.git' in dns:
+                    continue
+                if not dns and not fns:
+                    try:
+                        os.rmdir(dp)
+                        removed += 1
+                    except OSError:
+                        pass
+            total_removed += removed
+            if removed == 0:
+                break
+    except OSError:
+        pass
+    if log is not None and total_removed > 0:
+        log.append(f'  [OK] 清理 {total_removed} 个空目录')
+
+
 def organize_project_to_git(src_dir, dst_name=None, vivado_bin=None,
                               vivado_ver='', project_part=None,
                               copy_files=True, auto_export=True,
@@ -1963,29 +2019,67 @@ def organize_project_to_git(src_dir, dst_name=None, vivado_bin=None,
     log = [f'[整理为 Git 工程]  原: {src}', f'                新: {dst}']
 
     def _ignore_filter(src_path, names):
-        """过滤 Vivado 自动生成目录, 不复制"""
+        """过滤 Vivado 自动生成目录, 不复制 (project/ 不过滤, BD 文件在内部)"""
         ignore_set = {
             '.runs', '.cache', '.gen', '.sdk', '.tmp', '.hw', '.sim',
-            '.srcs', 'ip_user_files', 'ip_project', 'project',
+            '.srcs', 'ip_user_files', 'ip_project',
             'incremental_db', 'ip', 'hls', '.Xil',
         }
         # .git 也忽略
         if os.path.basename(src_path) == '.git':
             return ['.']
-        # vivado 生成目录
-        return [n for n in names if n in ignore_set or n.startswith('.')]
+        # vivado 生成目录 + lock/jou/backup.log 文件
+        return [n for n in names
+                if n in ignore_set
+                or n.startswith('.')
+                or n.endswith(('.lock', '.backup.log', '.jou'))]
 
     if copy_files:
         # 创建目标 + 复制
         try:
             shutil.copytree(src, dst, ignore=_ignore_filter)
-            log.append(f'  ✓ 已复制原工程到新目录 (过滤 vivado 自动生成目录)')
+            log.append(f'  [OK] 已复制原工程到新目录 (过滤 vivado 自动生成目录)')
         except Exception as e:
-            log.append(f'  ✗ 复制失败: {e}')
+            log.append(f'  [MISS] 复制失败: {e}')
             return None, '\n'.join(log)
     else:
         os.makedirs(dst, exist_ok=True)
-        log.append(f'  ✓ 已创建新目录')
+        log.append(f'  [OK] 已创建新目录')
+
+    # 2.5 发现所有自定义 IP 目录 (含 component.xml) 并归拢到 ip_repo/
+    ip_dir_norms = set()
+    ip_moved = 0
+    try:
+        for dp, dns, fns in os.walk(dst):
+            dns[:] = [d for d in dns
+                      if d not in _WALK_SKIP_DIRS and not d.startswith('.')]
+            if 'component.xml' in fns:
+                dp_norm = os.path.normpath(dp)
+                ip_repo_norm = os.path.normpath(os.path.join(dst, 'ip_repo'))
+                # 已在 ip_repo/ 下 → 跳过
+                if dp_norm.startswith(ip_repo_norm + os.sep) or dp_norm == ip_repo_norm:
+                    ip_dir_norms.add(dp_norm)
+                    continue
+                # 移到 ip_repo/
+                ip_name = os.path.basename(dp)
+                target = os.path.join(dst, 'ip_repo', ip_name)
+                if os.path.normpath(target) == dp_norm:
+                    ip_dir_norms.add(dp_norm)
+                    continue
+                if os.path.exists(target):
+                    i = 1
+                    while os.path.exists(
+                        os.path.join(dst, 'ip_repo', f'{ip_name}_{i}')):
+                        i += 1
+                    target = os.path.join(dst, 'ip_repo', f'{ip_name}_{i}')
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                shutil.move(dp, target)
+                ip_dir_norms.add(os.path.normpath(target))
+                ip_moved += 1
+    except OSError:
+        pass
+    if ip_moved > 0:
+        log.append(f'  [OK] 归拢 {ip_moved} 个深层自定义 IP 到 ip_repo/')
 
     # 3. 移动 / 重命名分类文件
     # 3.1 找所有 .bd / .xdc / .elf / .hdf / .xsa / .v / .vhd / .sv / .tcl
@@ -2021,10 +2115,11 @@ def organize_project_to_git(src_dir, dst_name=None, vivado_bin=None,
     for f in _scan_dir_for_ext(dst, ('.elf', '.hdf', '.xsa')):
         moves.append((f, os.path.join(dst, 'app')))
 
-    # .v / .sv / .vhd / .vhdl → src/  (跳过 Vivado 内部生成目录)
+    # .v / .sv / .vhd / .vhdl → src/  (跳过 IP 目录 + Vivado 内部生成目录)
     for f in _scan_dir_for_ext(dst, ('.v', '.sv', '.vhd', '.vhdl')):
-        if any(seg in f for seg in ('/project/', '/ip_repo/')):
-            # 已经分类过的, 跳过
+        f_norm = os.path.normpath(f)
+        if any(f_norm.startswith(ipd + os.sep) or f_norm == ipd
+               for ipd in ip_dir_norms):
             continue
         if '/.gen/' in f or '/.runs/' in f or '/.sim/' in f or '/hls/' in f:
             continue
@@ -2054,7 +2149,10 @@ def organize_project_to_git(src_dir, dst_name=None, vivado_bin=None,
         except Exception as e:
             log.append(f'  · 移动失败 {os.path.basename(src_f)}: {e}')
 
-    log.append(f'  ✓ 重组 {moved} 个文件 (按规范分类到对应目录)')
+    log.append(f'  [OK] 重组 {moved} 个文件 (按规范分类到对应目录)')
+
+    # 3.5 清理空目录 (文件搬走后残留的空壳)
+    _remove_empty_dirs(dst, log)
 
     # 4. 调 check_and_supplement_bd_tcl 补全
     log.append(f'  ── 调 check_and_supplement_bd_tcl 补全缺失文件 ──')
@@ -2064,7 +2162,7 @@ def organize_project_to_git(src_dir, dst_name=None, vivado_bin=None,
     for line in gen_log.split('\n'):
         log.append('  ' + line)
 
-    log.append(f'\n  ✔ 整理完成: {dst}')
+    log.append('\n  [DONE] {}: {}'.format('整理完成', dst))
     log.append(f'    下一步: 在 {dst} 目录下 git init / add / commit / push')
 
     return dst, '\n'.join(log)
@@ -2426,7 +2524,7 @@ def format_fpga_code(filepath, dry_run=False):
     - 添加注释头 (如缺失)
     - 去除多余空行
 
-    返回: (原文件大小, 新文件大小, 改动数, 日志列表)
+    返回: (原文件大小, 新文件大小, 改动数, 日志列表, 格式化后文本)
     """
     ext = os.path.splitext(filepath)[1].lower()
     if ext not in ('.v', '.sv', '.vhd', '.vhdl'):
@@ -2451,12 +2549,12 @@ def format_fpga_code(filepath, dry_run=False):
     changed = (original != formatted)
 
     if dry_run or not changed:
-        return len(original), len(formatted), 1 if changed else 0, []
+        return len(original), len(formatted), 1 if changed else 0, [], formatted
 
     with open(filepath, 'w', encoding=enc, newline='') as f:
         f.write(formatted)
 
-    return len(original), len(formatted), 1, []
+    return len(original), len(formatted), 1, [], formatted
 
 
 def _format_verilog(code, filepath):
