@@ -1138,6 +1138,11 @@ set bd_tcl "$origin_dir/recreate_block_design.tcl"
 if {{[file exists $bd_tcl]}} {{
     source $bd_tcl
     puts ">>> 已加载 BD 重建脚本: $bd_tcl"
+    # 创建 BD wrapper + 添加到工程 (依据 FPGA_GIT_GUIDE.md 6.1 节)
+    set bdname [get_bd_designs]
+    make_wrapper -files [get_files $origin_dir/../project/bd/$bdname/$bdname.bd] -top
+    add_files -norecurse $origin_dir/../project/bd/$bdname/hdl/${{bdname}}_wrapper.v
+    puts ">>> BD wrapper 已创建并添加到工程"
 }} else {{
     puts "WARNING: 未找到 BD 重建脚本 $bd_tcl, 跳过 BD 重建"
 }}
@@ -1263,6 +1268,7 @@ def _supplement_readme_md(readme_path, proj_name, vivado_ver_str,
 ```
 {proj_name}/
 ├── project/        # Vivado 工程目录 (被 .gitignore 过滤)
+├── src/            # HDL 源码 (.v/.sv/.vhd, 必须版本控制)
 ├── tcl/            # 重建脚本 (必须版本控制)
 │   ├── package_project.tcl
 │   ├── recreate_block_design.tcl
@@ -1272,6 +1278,7 @@ def _supplement_readme_md(readme_path, proj_name, vivado_ver_str,
 ├── app/            # 应用文件 (.elf / .hdf / .xsa)
 ├── release/        # 固件 (用 Git LFS 跟踪)
 ├── .gitignore
+├── .gitattributes
 └── README.md (本文件)
 ```
 {bd_section}{ip_section}
@@ -1898,6 +1905,7 @@ ip_project/
 *.ltx
 *.hdf
 *.sysdef
+*.xsa
 
 # IP产生的文件（IP元文件需单独管理）
 *.xcix
@@ -1915,6 +1923,28 @@ ip_project/
                 fh.write(gi)
             log_lines.append(f'    [新建] .gitignore (按 FPGA_GIT_GUIDE.md 3.2 节)')
             generated.append(gitignore_path)
+        except OSError as e:
+            log_lines.append(f'    [失败] {e}')
+
+    # ────────── 4.5 .gitattributes (Git LFS, 依据 7.2 节) ──────────
+    gitattr_path = os.path.join(root, '.gitattributes')
+    if os.path.isfile(gitattr_path):
+        log_lines.append(f'  [OK] .gitattributes')
+    elif _skipped('配置|.gitattributes'):
+        log_lines.append(f'  · 用户跳过: .gitattributes')
+    else:
+        log_lines.append(f'  [MISS] 缺少: .gitattributes (依据 7.2 节)')
+        ga = """# Git LFS — FPGA 工程大型二进制文件跟踪 (依据 FPGA_GIT_GUIDE.md 7.2 节)
+# release/ 下的固件文件用 LFS 存储, 仓库只保留指针
+release/*.bit filter=lfs diff=lfs merge=lfs -text
+release/*.mcs filter=lfs diff=lfs merge=lfs -text
+release/*.bin filter=lfs diff=lfs merge=lfs -text
+"""
+        try:
+            with open(gitattr_path, 'w', encoding='utf-8') as fh:
+                fh.write(ga)
+            log_lines.append(f'    [新建] .gitattributes (按 FPGA_GIT_GUIDE.md 7.2 节)')
+            generated.append(gitattr_path)
         except OSError as e:
             log_lines.append(f'    [失败] {e}')
 
@@ -2479,6 +2509,7 @@ ip_project/
 *.ltx
 *.hdf
 *.sysdef
+*.xsa
 
 # IP产生的文件（IP元文件需单独管理）
 *.xcix
