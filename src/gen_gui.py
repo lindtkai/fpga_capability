@@ -597,9 +597,6 @@ def run_gui():
     header_bg.pack(side='top', fill='x', padx=14, pady=(14, 0))
 
     # 白色卡片 + 投影感 (用双层 Frame 模拟)
-    header_shadow = tk.Frame(header_bg, bg='#d4dae3', height=2)
-    header_shadow.pack(side='bottom', fill='x', padx=2)
-
     header = tk.Frame(header_bg, bg=C['card'],
                       highlightbackground=C['bd'],
                       highlightthickness=1, bd=0)
