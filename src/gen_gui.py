@@ -629,9 +629,7 @@ def run_gui():
     title_text.pack(side='left')
     tk.Label(title_text, text='FPGA 工具箱', bg=C['card'],
              fg=C['fg'], font=(F, 15, 'bold')).pack(anchor='w')
-    tk.Label(title_text, text='HDL 例化 · 工程压缩 · Git 提交流水线',
-             bg=C['card'], fg=C['sub'],
-             font=(F, 9)).pack(anchor='w')
+
 
     # 随机 FPGA 小 Tips (每次打开一句)
     _FPGA_TIPS = [
