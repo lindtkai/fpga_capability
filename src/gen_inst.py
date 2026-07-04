@@ -1868,8 +1868,7 @@ puts ">>> IP 重建完成: $ip_name"
         log_lines.append(f'  · 用户跳过: .gitignore')
     else:
         log_lines.append(f'  [MISS] 缺少: .gitignore (依据 3.2 节)')
-        gi = '''# FPGA Toolbox 推荐的 Vivado .gitignore (依据 FPGA_GIT_GUIDE.md 3.2 节)
-# Vivado 自动生成的文件和目录
+        gi = """# Vivado 自动生成的文件和目录
 project/
 ip_project/
 *.jou
@@ -1899,19 +1898,18 @@ ip_project/
 *.ltx
 *.hdf
 *.sysdef
-*.xsa
 
-# IP 产生的文件
+# IP产生的文件（IP元文件需单独管理）
 *.xcix
 .*/ip/*
 .*/bd/*/ip/*
 
-# 检查点文件 (除非必要)
+# 检查点文件（除非必要）
 *.dcp
 
-# 排除 Vivado 工程设置
+# 排除Vivado工程设置（部分关键设置需通过TCL管理）
 .xpr.user
-'''
+"""
         try:
             with open(gitignore_path, 'w', encoding='utf-8') as fh:
                 fh.write(gi)
@@ -2450,7 +2448,7 @@ def _fmt_size(size_bytes):
 
 
 def _generate_fpga_gitignore():
-    """返回 FPGA 工程标准 .gitignore 内容 (对齐文档规范)"""
+    """返回 FPGA 工程标准 .gitignore 内容 (对齐 FPGA_GIT_GUIDE.md 3.2 节)"""
     return """# Vivado 自动生成的文件和目录
 project/
 ip_project/
@@ -2474,7 +2472,7 @@ ip_project/
 # 编译结果和中间文件
 *.bit
 *.mcs
-*.prm
+*.prn
 *.bin
 *.rpt
 *.dcp
@@ -2482,15 +2480,15 @@ ip_project/
 *.hdf
 *.sysdef
 
-# IP 产生的文件
+# IP产生的文件（IP元文件需单独管理）
 *.xcix
 .*/ip/*
 .*/bd/*/ip/*
 
-# 检查点文件
+# 检查点文件（除非必要）
 *.dcp
 
-# Vivado 工程设置
+# 排除Vivado工程设置（部分关键设置需通过TCL管理）
 .xpr.user
 """
 
