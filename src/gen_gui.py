@@ -921,9 +921,6 @@ def run_gui():
     import src.gui_tab11_network
     src.gui_tab11_network.build(ctx)
 
-    import src.gui_tab12_qci
-    src.gui_tab12_qci.build(ctx)
-
     import src.gui_tab13_iperf3
     src.gui_tab13_iperf3.build(ctx)
 

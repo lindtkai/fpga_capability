@@ -11,15 +11,12 @@
   tool/
   ├── run.bat              ← Windows 一键启动
   ├── setup_offline.bat    ← Windows 离线部署向导
-  ├── run.sh               ← Linux 一键启动
-  ├── setup_offline.sh     ← Linux 离线部署向导
   ├── src/                 ← 源代码
   │   ├── gen_inst.py      ← 主程序（解析/生成/CLI/GUI 入口）
   │   └── gen_gui.py       ← GUI 界面代码 (tkinter)
   ├── scripts/             ← 辅助/部署脚本
-  │   ├── build_portable_runtime.py  ← 跨平台 build 入口 (核心)
-  │   └── make_portable.sh           ← Linux 包装, 调上面的 Python 脚本
-  ├── assets/              ← 静态资源 (qci_flow.png 等)
+  │   └── build_portable_runtime.py  ← 跨平台 build 入口 (核心)
+  ├── assets/              ← 静态资源 (图标等)
   ├── docs/                ← 文档
   ├── ip_docs/             ← IP PDF 文档（用户自己放入）
   ├── iperf3_bin/          ← iperf3 多版本 (Windows)
@@ -50,30 +47,13 @@
   双击 run.bat 启动 FPGA Toolbox!
 
 ================================================================
-  Linux 部署（2 步）
+  Linux 部署 (本版本不再支持)
 ================================================================
 
-【前提】在有 Python 3.10+ + tkinter 的 Linux 机器上做第 1 步，
-        然后把整个 tool/ 目录复制到目标 Linux。
+本仓库只保留 Windows 平台支持。run.sh / setup_offline.sh / scripts/make_portable.sh
+已经移除, 请在 Windows 上使用 setup_offline.bat 构建 runtime/。
 
--- 第 1 步：在有 Python 3.10+ + tkinter 的 Linux 上生成 runtime\ --
-
-  cd tool/
-  ./setup_offline.sh
-  脚本会自动:
-    1. 复制 Python 解释器 + tkinter + 标准库到 runtime/
-    2. 用 pip 安装 paramiko / pillow / pyserial 到 runtime/Lib/site-packages/
-    3. 验证所有依赖可加载
-
--- 第 2 步：传输到目标 Linux --
-
-  把整个 tool/ 目录 (含 runtime/) 复制到目标机器:
-    scp -r tool/ user@target:/path/to/
-    或 U盘/共享文件夹
-
-  cd /path/to/tool/
-  chmod +x run.sh setup_offline.sh scripts/*.sh
-  ./run.sh
+如需 Linux 部署, 请使用本项目历史版本 (含 run.sh / setup_offline.sh)。
 
 
 ================================================================
@@ -100,10 +80,6 @@
   Windows:
     双击 run.bat
     或命令行: run.bat foo.v -n 3
-
-  Linux:
-    ./run.sh
-    或: ./run.sh foo.v -n 3
 
 
 ================================================================

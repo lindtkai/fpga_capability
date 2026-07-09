@@ -1,7 +1,7 @@
 # FPGA 工具箱 — 功能 / 能力 / 使用说明
 
 > 工具位置：`C:\Users\Administrator\Desktop\tool\tool`
-> 入口脚本：`run.bat`（Windows 双击启动）/ `run.sh`（Linux/macOS）
+> 入口脚本：`run.bat`（Windows 双击启动）
 > 主代码：`src/gen_gui.py`（16 个 Tab）+ `src/gen_inst.py`（后端算法）+ `src/app_config.py`（全局配置）
 > 主题：ttkbootstrap 现代化卡片式 UI
 > 语言：中文 / English（UI 文案全中文）
@@ -24,11 +24,10 @@
 11. [Tab 9 — 分析辅助](#tab-9--分析辅助)
 12. [Tab 10 — 串口助手](#tab-10--串口助手)
 13. [Tab 11 — 🌐 网络助手](#tab-11--网络助手)
-14. [Tab 12 — QCI 测试图](#tab-12--qci-测试图)
-15. [Tab 13 — 📡 iperf3](#tab-13--iperf3)
-16. [Tab 14 — 🔐 SSH/SFTP](#tab-14--sshsftp)
-17. [Tab 15 — 🧪 仿真自动化](#tab-15--仿真自动化)
-18. [Tab 16 — ⚙ 设置](#tab-16--设置)
+14. [Tab 12 — 📡 iperf3](#tab-12--iperf3)
+15. [Tab 13 — 🔐 SSH/SFTP](#tab-13--sshsftp)
+16. [Tab 14 — 🧪 仿真自动化](#tab-14--仿真自动化)
+17. [Tab 15 — ⚙ 设置](#tab-15--设置)
 19. [通用 FAQ](#通用-faq)
 
 ---
@@ -40,15 +39,16 @@
 cd /d C:\Users\Administrator\Desktop\tool\tool
 run.bat
 
-:: 企业电脑 / UAC 禁用 / 想跳过管理员弹窗: 用这个
-run_nouac.bat
+:: 企业电脑 / UAC 禁用 / 想跳过管理员弹窗: 加 --no-elevate
+run.bat --no-elevate
 ```
 
 ```bash
-# Linux / macOS
-cd /path/to/tool
-./run.sh
+# Windows
+run.bat
 ```
+
+(本版本仅支持 Windows)
 
 启动后界面是 16 个 Tab 的 Notebook（ttkbootstrap 主题）。无外部依赖，Python 3.8+ 即可。
 
@@ -69,11 +69,10 @@ cd /path/to/tool
 | 9  | 分析辅助    | CDC / 时序 / Log 诊断     | `_CDC_SCENARIOS` / `_WARN_TYPES` |
 | 10 | 串口助手    | XCOM/SSCOM 风格串口调试   | `pyserial` (3 种加载路径自动回退) |
 | 11 | 🌐 网络助手 | TCP/UDP 客户端/服务器     | `socket` + 网卡枚举     |
-| 12 | QCI 测试图  | 流程图显示 / 缩放 / 导出  | `PIL.ImageTk`           |
-| 13 | 📡 iperf3  | 网络打流（多版本）        | `iperf3_bin/*` 自动选最优 |
-| 14 | 🔐 SSH/SFTP | 类 WinSCP 双栏文件管理    | `paramiko` + Tk Canvas |
-| 15 | 🧪 仿真自动化 | Vivado → ModelSim 一键跑 | `tcl + do + f` 三件套生成 |
-| 16 | ⚙ 设置     | Vivado / DocNav 全局路径管理 | `app_config`（统一持久化 `~/.fpga_tool/app_config.json`）|
+| 12 | 📡 iperf3  | 网络打流（多版本）        | `iperf3_bin/*` 自动选最优 |
+| 13 | 🔐 SSH/SFTP | 类 WinSCP 双栏文件管理    | `paramiko` + Tk Canvas |
+| 14 | 🧪 仿真自动化 | Vivado → ModelSim 一键跑 | `tcl + do + f` 三件套生成 |
+| 15 | ⚙ 设置     | Vivado / DocNav 全局路径管理 | `app_config`（统一持久化 `~/.fpga_tool/app_config.json`）|
 
 ---
 
@@ -424,28 +423,6 @@ TCP/UDP 调试工具，类 `socat` / `hercules` / `TcpView`。
 4. 收发区输入文字/HEX → 「发送」
 5. 心跳：勾「启用心跳」+ 内容 + 周期 → 自动发
 6. 端口扫描：选「扫描」Tab → 填 IP + 端口范围 → 「开始」
-
----
-
-## Tab 12 — QCI 测试图
-
-### 功能
-显示内置的 QCI 功能测试流程图（assets/qci_flow.png），支持缩放 / 平移 / 导出。
-
-### 能力
-- 加载 `assets/qci_flow.png`（带透明度合成到白底）
-- 鼠标右键拖动平移
-- 滚轮缩放（10% ~ 800%）
-- 缩放比例实时显示
-- 「重置视图」按钮回到 100%
-- 「导出 PNG」保存当前视图到任意目录
-
-### 怎么用
-1. 「QCI 测试图」Tab → 自动加载图
-2. 右键拖动平移、滚轮缩放
-3. 点「🔍+」「🔍-」按钮精确缩放
-4. 点「↺ 重置」回 100%
-5. 点「💾 导出 PNG」保存到 `doc/`
 
 ---
 
@@ -890,10 +867,7 @@ vsim -c -do compile.tcl
 **Q3：Vivado 工程扫描不到 .xpr？**
 确认工程根目录下有 `.xpr` 文件（不是 `.runs` / `.cache` / `ip_repo` 那些子目录）。
 
-**Q4：Tab 12 QCI 图不显示？**
-确认 `assets/qci_flow.png` 存在（可替换成自己的图）。
-
-**Q5：Tab 14 SSH 连不上？**
+**Q4：Tab 13 SSH 连不上？**
 - 防火墙：板卡 22 端口开放
 - 私钥权限：Linux 下 `chmod 600 id_rsa`
 - 网络：先 `ping` 主机
@@ -905,7 +879,7 @@ vsim -c -do compile.tcl
 **Q7：双击 run.bat 闪退 / UAC 弹窗看不到 / 移植到新电脑后没反应？**
 新电脑常见原因 (按概率排):
 1. **UAC 弹窗被挡 / 没看到**: 工具自动尝试提权, 如果看不到 UAC 框或点了"否", 之前会**直接闪退**; 现在 GUI 会**以普通权限继续启动**, 网络助手 raw 模式会自动回退 UDP.
-2. **企业电脑禁用了 UAC**: 用 `run_nouac.bat` 启动, 完全跳过管理员检测 (网络助手 raw 模式会不可用, 其他 Tab 正常).
+2. **企业电脑禁用了 UAC**: 用 `run.bat --no-elevate` 启动, 完全跳过管理员检测 (网络助手 raw 模式会不可用, 其他 Tab 正常).
 3. **新电脑没装 Python 也没 runtime**: 工具按顺序找 `runtime_windows\python.exe` → `runtime\python.exe` → 系统 python → `py -3`, 都没找到会提示.
 4. **runtime 拷了但少了文件**: 整个 `runtime/` 目录都要拷, 不要只拷 `python.exe` (~6MB 是 Python 解释器本体, 标准库在 `runtime/Lib/`, tkinter 在 `runtime/Lib/lib-tk/`).
 5. **路径含中文/空格**: 工具内部都用 `os.path.abspath`, 应该没问题, 但**桌面/开始菜单的快捷方式路径**不要有特殊字符.
