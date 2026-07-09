@@ -104,6 +104,10 @@ THIRD_PARTY_PKGS = [
     'openpyxl', 'xlrd',                   # 管脚约束表解析 (.xlsx / .xls)
 ]
 
+# Windows-only: pywinpty 让 iperf3 tab 实时输出
+# (Linux/macOS 不需要, Popen 走 PTY 本身就行)
+WINDOWS_ONLY_PKGS = ['pywinpty']
+
 
 def step(msg):
     print(f'\n[build] {msg}', flush=True)
@@ -844,6 +848,9 @@ def build_target(target, tag=DEFAULT_CBS_TAG, assets=None,
     if py_executable_in_host:
         # 同平台: 直接 pip install
         _pip_install_to(py_exe, site_pkg, THIRD_PARTY_PKGS)
+        # Windows 目标额外装 pywinpty (iperf3 实时输出)
+        if target == 'windows':
+            _pip_install_to(py_exe, site_pkg, WINDOWS_ONLY_PKGS)
     else:
         # 跨平台: 用 host python pip download wheels + 解压
         # 从资产名提取 Python 版本 (例: cpython-3.13.3+20250409-...)
@@ -854,6 +861,10 @@ def build_target(target, tag=DEFAULT_CBS_TAG, assets=None,
         print(f'  跨平台 pip install (host={sys.platform}, target py={py_version})')
         _download_wheels_and_unpack(py_version, site_pkg, THIRD_PARTY_PKGS,
                                     host_python=sys.executable)
+        # Windows 目标额外装 pywinpty (iperf3 实时输出)
+        if target == 'windows':
+            _download_wheels_and_unpack(py_version, site_pkg, WINDOWS_ONLY_PKGS,
+                                        host_python=sys.executable)
 
     # 写 _pth
     _make_pth(target_dir, target, py_version=_py_v)

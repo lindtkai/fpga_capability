@@ -1,0 +1,18 @@
+{
+  "name": "tab-split",
+  "leadAgentId": "96601a24b49b4f5895e5d7cd648499e6",
+  "workspacePath": "c:/Users/Administrator/Desktop/github/fpga_capability-master2",
+  "createdAt": "2026-07-02T15:45:38.197Z",
+  "options": {
+    "workspacePath": "c:/Users/Administrator/Desktop/github/fpga_capability-master2",
+    "isAutoTeam": false
+  },
+  "members": [
+    {
+      "memberId": "team-lead@tab-split",
+      "name": "team-lead",
+      "role": "Team Lead - coordinates the team and interacts with the user"
+    }
+  ],
+  "isAutoTeam": false
+}

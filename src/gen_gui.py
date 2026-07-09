@@ -473,16 +473,33 @@ def run_gui():
     print(f'[FPGA Toolbox] gen_gui loaded from: {__file__}', file=_sys.stderr, flush=True)
 
     # ── Windows: 自动提权 (网络助手 raw 发送需要管理员) ──
+    # 设计原则: 缺管理员时**不退出 GUI**, 继续跑. 真正需要管理员的
+    # 子功能 (网络助手 raw 模式) 在调用时自己再检测并提示.
+    # 用户也可以用环境变量 FPGA_TOOLBOX_NO_ELEVATE=1 完全跳过此检测.
     if _sys.platform == 'win32' and not os.environ.get('FPGA_TOOLBOX_NO_ELEVATE'):
         try:
             import ctypes as _ct
             if not _ct.windll.shell32.IsUserAnAdmin():
-                print('[FPGA Toolbox] 需要管理员权限, 正在提权重启...', file=_sys.stderr, flush=True)
-                _ct.windll.shell32.ShellExecuteW(
-                    None, 'runas', _sys.executable,
-                    ' '.join(f'"{a}"' if ' ' in a else a for a in _sys.argv),
-                    None, 1)
-                _sys.exit(0)
+                # 尝试提权 (弹 UAC)
+                print('[FPGA Toolbox] 当前非管理员, 尝试提权 (网络助手 raw 模式需要)...',
+                      file=_sys.stderr, flush=True)
+                try:
+                    _rc = _ct.windll.shell32.ShellExecuteW(
+                        None, 'runas', _sys.executable,
+                        ' '.join(f'"{a}"' if ' ' in a else a for a in _sys.argv),
+                        None, 1)
+                    # ShellExecuteW 返回 >32 表示成功 (启动了新进程)
+                    # 失败 (用户点否 / UAC 禁用) 也**不退出**, 让用户能用普通权限
+                    # 跑其他 Tab, 只是网络助手 raw 模式会回退到 UDP
+                    if _rc > 32:
+                        # 提权成功, 新进程会接管, 当前进程退出
+                        _sys.exit(0)
+                    else:
+                        print(f'[FPGA Toolbox] 提权被拒 (ShellExecuteW rc={_rc}), '
+                              f'以普通权限继续运行', file=_sys.stderr, flush=True)
+                except Exception as _exc:
+                    print(f'[FPGA Toolbox] 提权失败: {_exc}, 以普通权限继续运行',
+                          file=_sys.stderr, flush=True)
         except Exception:
             pass  # 提权失败就继续跑, raw 发送时会自动回退 UDP
 

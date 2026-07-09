@@ -36,9 +36,12 @@
 ## 运行方式
 
 ```bat
-:: Windows: 双击或命令行
+:: Windows: 双击或命令行 (推荐)
 cd /d C:\Users\Administrator\Desktop\tool\tool
 run.bat
+
+:: 企业电脑 / UAC 禁用 / 想跳过管理员弹窗: 用这个
+run_nouac.bat
 ```
 
 ```bash
@@ -476,6 +479,34 @@ TCP/UDP 调试工具，类 `socat` / `hercules` / `TcpView`。
 3. 重启工具 → 「iperf3 可执行文件」下拉出现两个版本
 4. 切换版本测试兼容性（旧服务端 + 新客户端 等）
 
+### 新增能力（v 2026-07-09）
+- **逐秒实时进度（-i 1）**：客户端命令默认拼上 `-i 1`，iperf3 每秒打印一次带宽/丢包/抖动，**而不是测试结束才一次性出**。可通过"进度间隔"输入框改秒数（填 `0` = 只在结尾汇总）。
+- **JSON 日志（--logfile）+ 📁 选目录按钮**：点 "📁 选目录" 自动拼 `iperf_YYYYMMDD_HHMMSS.json` 时间戳路径，iperf3 跑完写完整 JSON（含每秒的丢包/抖动/带宽/重传），事后可分析。
+- **端口残留自动清理**：服务端模式启动前**自动检测端口占用**（如上次"停止"没杀干净残留的 iperf3），弹窗询问是否清理。选"是"自动 taskkill 整组 `iperf3*` 进程；选"否"取消启动。
+- **Windows 进程树停止**：用 `taskkill /T /F /PID` 杀整棵进程树，确保 iperf3 + cmd 外壳**全部干掉**（之前 Popen.terminate() 杀不到 iperf3 子进程）。
+- **模式切换命令预览实时刷新**：切"客户端/服务端/自定义"时命令框立即更新。
+- **pywinpty 实时输出（Windows）**：通过 `_wheels/pywinpty-3.0.5-cp313-cp313-win_amd64.whl` 用 ConPTY 启 iperf3，**强制走行缓冲**才能在 GUI 实时看到 `-i` 输出（iperf3 写管道时默认全缓冲，必须用伪终端）。Linux/macOS 不需要。
+- **块大小 `-l` 支持任意单位**：`128B` / `4K` / `1460` / `1M` 等都直接用。
+
+### 离线安装 pywinpty
+- 平台：Windows（Linux/macOS 不需要）
+- whl 已存到 `_wheels/pywinpty-3.0.5-cp313-cp313-win_amd64.whl`（2.0 MB）
+- 移植到离线电脑时，**直接跑 `setup_offline.bat`**（已整合安装步骤，会自动从 `_wheels\` 装 pywinpty）
+- 验证：`.\runtime\python.exe -c "import winpty; print(winpty.__file__)"`
+- 若工具启动 iperf3 时检测到 winpty 不可用，日志会提示：
+  ```
+  [!] 未安装 pywinpty, 实时进度不可见
+      离线包: _wheels/pywinpty-*.whl
+      安装: pip install _wheels/pywinpty-3.0.5-cp313-cp313-win_amd64.whl
+  ```
+  此时仍可跑（命令正常执行），只是进度还是测试结束一次性打印。
+
+### 常见问题
+- **端口 5201 占用**：`taskkill /F /PID <PID>`，或用工具"启动"时按提示清理
+- **"unable to start listener"**：上一节已改，自动检测 + 弹窗清理
+- **"Connection refused"**：服务端没启 / 防火墙 / IP 写错
+- **进度还是一次性打印**：winpty 没装好（见上），或 GUI 没重启过
+
 ---
 
 ## Tab 14 — 🔐 SSH/SFTP
@@ -529,6 +560,9 @@ Vivado 工程 → 一键生成 ModelSim / Questa 仿真脚本（tcl + do + f）�
 ### 能力
 - **自动扫描工程**：
   - 找 Vivado 工程根目录（含 `.xpr`）
+  - 白名单目录：`src` `srcs` `sim` `hdl` `rtl` `tb` `test` `tests` `testbench` `ip_src` `sim_src`
+  - 排除目录：`.xpr.cache` `.runs` `.ip_user_files` `.sim` `.git` `work` `vivado_ip` `ip_repo` 等
+  - 工程根路径变了自动重新扫描（`trace_add('write', ...)`）
   - 扫描 `*.v` / `*.sv` / `*.vhd` 源文件
   - 扫描 IP 目录 → 推断库映射（`xil_defaultlib`、`unisim`、`secureip`）
   - 自动选顶层模块（优先级：用户指定 > sim_1 set > 第一个 module）
@@ -610,7 +644,238 @@ Vivado 工程 → 一键生成 ModelSim / Questa 仿真脚本（tcl + do + f）�
 
 ---
 
-## 通用 FAQ
+## 📘 教程：仿真自动化 Tab 详细使用指南
+
+> 本节是 Tab 15 (🧪 仿真自动化) 的**完整图文教程**。前面"功能/能力/怎么用"是简表，本节把**每一步的输入、输出、坑点、典型场景**都讲清楚。
+
+### 一、Tab 整体布局
+
+打开工具 → 切到「🧪 仿真自动化」Tab，从上到下分**4 个区**：
+
+```
+┌─────────────────────────────────────────────┐
+│  1. 工程配置区  (顶部)                       │
+│     - 工程根 [路径输入框] [浏览] [🔄 重新扫描]│
+│     - vsim.exe 路径 (可留空用 PATH)          │
+│     - 顶层模块 [下拉框/手填]                  │
+├─────────────────────────────────────────────┤
+│  2. 仿真配置区  (中部)                       │
+│     - run 时间 [200ns]                       │
+│     - 仿真分辨率 [1ps]                       │
+│     - 生成产物 ☑ do ☑ tcl ☑ f              │
+├─────────────────────────────────────────────┤
+│  3. 文件列表区  (左/中下)                     │
+│     - 库映射行 [+] [-] (默认 work → 工程目录)│
+│     - 文件清单 (多选框 + 路径)               │
+├─────────────────────────────────────────────┤
+│  4. 操作区  (底部)                           │
+│     - [▶ 生成并运行]  [⏹ 停止]  [🗑 清理产物]│
+│     - 日志窗口 (实时输出 ModelSim 编译/跑过程)│
+└─────────────────────────────────────────────┘
+```
+
+---
+
+### 二、典型工作流（5 步跑通一次仿真）
+
+#### 第 1 步：选 Vivado 工程根目录
+
+- 点「工程根」右侧的 **📁 浏览** → 选 Vivado 工程根目录（含 `.xpr` 文件的那层）
+- 选完路径后点 **「🔄 重新扫描」** —— 这一步**必须点**，不点不会扫描
+- 扫描完成后下方"文件列表"会出现所有 `.v` / `.sv` / `.vhd` 文件
+
+**坑点**：
+- ❌ 不要选 `sim_1/`、`srcs/` 这种子目录，要选**工程根**
+- ❌ 如果扫描后文件列表是空的，看日志"未找到 .xpr"
+
+**正确路径示例**：
+```
+C:\Users\Administrator\Desktop\prj\my_proj\        ← 选这个
+C:\Users\Administrator\Desktop\prj\my_proj\srcs\   ← 不要选这个
+```
+
+#### 第 2 步：检查文件清单 + 选顶层
+
+- **文件清单**会列出工程里所有 HDL 源文件，**多选框**控制是否参与编译
+- **顶层模块**下拉框会自动选一个（优先级：用户指定 > sim_1 set > 第一个 module）
+- 如果下拉框没有你想要的 module，**手动输入框**里改
+
+**坑点**：
+- 顶层模块**必须是文件中真实存在的 module 名**，不要带 `()` 或端口
+- 顶层名写错，ModelSim 会报 `Instantiation of 'xxx' failed`
+
+#### 第 3 步：库映射
+
+默认有一行 `work` → 工程根目录。**绝大多数工程不用改**。
+
+**什么时候要改？**
+- 用 Xilinx IP 库 → 加一行 `xil_defaultlib` → `工程根/my_proj.ip_user_files`
+- 用 Unisim 库 → 加一行 `unisims_ver` → Vivado 安装目录 `/data/verilog/src/unisims_ver/`
+- 用 `xpm`（Xilinx 参数化宏）→ 加一行 `xpm` → Vivado 安装目录
+
+**坑点**：
+- 库名必须**与 do 脚本里 `vlib` 的一致**
+- 路径不存在会报 `vlog: Cannot find library`
+
+**库管理菜单**（点「+」按钮弹出 4 种加库方式）：
+- 📚 预置 Xilinx 库 — 弹窗勾选 `ieee / unisim / unisims_ver / simprim / simprims_ver / secureip / unifast / unimacro / xilinxcorelib` 等 10 个常见 Xilinx 库，填一个库根目录一次加多个
+- 🔍 扫已配 Vivado 库的目录 — **自动从「⚙ 设置」Tab 读已配的 Vivado 路径**，每个 Vivado 版本都扫一遍 `data/simulation/libraries` 找 `_primary.dat`，跨版本同名库去重。没配会提示去 Tab 16 配
+- 📁 手动选目录 — 选一个含 `_primary.dat` 的目录，库名取目录 basename
+- ✍ 手动输入 — 弹输入框，格式 `库名=路径`（路径留空用默认）
+
+> 注意：路径里有空格或中文时，do 脚本里 `vmap` 可能不识别，建议用短路径 `C:\Progra~1\Xilinx\...`
+
+#### 第 4 步：仿真参数
+
+| 参数 | 默认 | 建议 | 说明 |
+|---|---|---|---|
+| **run 时间** | `200ns` | `200ns` ~ `10us` | 仿真跑多久，ModelSim 跑 1us 约 1~5 秒 |
+| **仿真分辨率** | `1ps` | `1ps`（时钟约束 < 1ns 时）| 仿真器时间精度，1ps 安全 |
+| **生成产物** | 全勾 | 全勾 | `.do` 给 ModelSim 跑、`.tcl` 备用、`.f` 给 Vivado 仿真用 |
+
+#### 第 5 步：点「▶ 生成并运行」
+
+- 工具会生成 3 个文件：
+  ```
+  工程根/sim_top.do       ← ModelSim 主脚本
+  工程根/compile.tcl      ← TCL 编译入口
+  工程根/files.f          ← 文件列表
+  ```
+- 自动启动 `vsim.exe -do sim_top.do`
+- 日志窗口**实时**显示 ModelSim 输出（编译错误会红字高亮）
+
+**等待时间**：
+- 编译：5~30 秒（看文件数量）
+- 仿真：基本等于 `run 时间`（200ns ≈ 1~3 秒）
+- 弹窗结束后查看 wave 窗口
+
+---
+
+### 三、典型场景
+
+#### 场景 1：单 module 简单验证
+```
+工程根 = C:\prj\alu\
+顶层   = alu_tb
+run 时间 = 1us
+文件   = 自动扫描（srcs/*.sv 全部勾上）
+```
+点 ▶ → 5 秒跑完 → 看波形。
+
+#### 场景 2：含 Xilinx IP 的工程
+```
+工程根 = C:\prj\ddr_test\
+库映射:
+  work         → C:\prj\ddr_test\
+  xil_defaultlib → C:\prj\ddr_test\ddr_test.ip_user_files\
+顶层   = ddr_test_tb
+```
+工具会**自动**从 IP 目录推断 `xil_defaultlib` 映射（如果没自动推断，手动加）。
+
+#### 场景 3：SystemVerilog 工程
+工具自动识别 `.sv` → `vlog -sv`。**不用额外配置**。
+
+#### 场景 4：跑 Vivado 仿真结果比对
+```
+工程根 = C:\prj\proj\
+顶层   = proj_tb
+跑完生成 files.f → 复制给 Vivado 用 vlog -f files.f
+```
+
+---
+
+### 四、常见错误及解决
+
+| 报错 | 原因 | 解决 |
+|---|---|---|
+| `vsim: command not found` | PATH 里没 vsim.exe | 在 "vsim.exe 路径" 里手填 ModelSim 安装路径 |
+| `Cannot find library work` | 工程根目录不存在 | 检查工程根路径 |
+| `Instantiation of 'X' failed` | 顶层名错 | 改顶层模块名为真实 module |
+| `vlog-7 Error loading design` | 源文件有语法错 | 看日志第一个 error，行号在文件里 |
+| `Library 'xil_defaultlib' not found` | IP 库路径错 | 库映射里改 `xil_defaultlib` 路径 |
+| 仿真跑起来但**波形是 X** | 复位没给 / 时钟没起 | 改 testbench 加 initial begin clk=0; end |
+| 弹窗闪退 | ModelSim 路径在 Program Files 空格 | 改 vsim.exe 用**短路径** `C:\Progra~1\...` |
+
+---
+
+### 五、生成文件说明
+
+#### `sim_top.do` 关键内容
+```tcl
+vlib work
+vlib xil_defaultlib
+vmap xil_defaultlib <工程路径>/xil_defaultlib
+
+# 编译
+vlog -sv -work work top.sv dut.v
+
+# 仿真
+vsim -t 1ps -L xil_defaultlib work.tb_top
+run 200ns
+wave.do   ;# 你的 wave 配置
+```
+
+#### `compile.tcl` 关键内容
+```tcl
+vlib work
+vlog -sv -work work -f files.f
+vsim -t 1ps -do {run 200ns; quit -sim} work.tb_top
+```
+
+#### `files.f` 格式
+```
++incdir+./srcs
+./srcs/top.sv
+./srcs/dut.v
+./tb/tb_top.sv
+```
+
+---
+
+### 六、批处理（命令行跑）
+
+不通过 GUI，直接命令行跑（适合 CI / 脚本）：
+
+```cmd
+:: 在工程根执行
+vsim -do sim_top.do -c
+```
+
+或：
+```cmd
+vsim -c -do "do sim_top.do; quit"
+```
+
+---
+
+### 七、进阶：用 tcl 自动化
+
+如果要在工具外跑，可以直接调用生成的 `compile.tcl`：
+
+```cmd
+vsim -c -do compile.tcl
+```
+
+`compile.tcl` 集成了**编译 + 仿真 + 自动退出**一条龙，跑完返回命令行。
+
+---
+
+### 八、坑点速查（TL;DR）
+
+1. ✅ **必须点「🔄 重新扫描」**才会扫文件
+2. ✅ 工程根要选**含 `.xpr` 的那层**
+3. ✅ 顶层模块名**不能带括号**
+4. ✅ 库映射路径**用绝对路径**，相对路径容易出错
+5. ✅ 第一次跑项目时**先只跑 100ns** 看看有没有错
+6. ✅ Xilinx IP 必须加 `xil_defaultlib` 库映射
+7. ✅ ModelSim 路径含空格可能炸，**用 `C:\Progra~1\` 短路径**
+8. ✅ 跑完弹窗里有完整 log，**复制 log 方便排查**
+9. ✅ 多顶层时手动指定，**别相信下拉框默认值**
+10. ✅ SystemVerilog 不用额外配，**工具自动 `vlog -sv`**
+
+---
+
+
 
 **Q1：Tab 闪退 / 卡死？**
 看 `gen_gui.py` 顶部 `print` 输出（启动时终端窗口）。常见原因：Python < 3.8、缺少 ttkbootstrap（工具已内置，无此问题）。
@@ -636,6 +901,16 @@ Vivado 工程 → 一键生成 ModelSim / Questa 仿真脚本（tcl + do + f）�
 
 **Q6：Tab 15 仿真报 `vsim not found`？**
 填 ModelSim/Questa 完整 `vsim.exe` 路径（如 `D:\modeltech_2023.4\win64\vsim.exe`）。
+
+**Q7：双击 run.bat 闪退 / UAC 弹窗看不到 / 移植到新电脑后没反应？**
+新电脑常见原因 (按概率排):
+1. **UAC 弹窗被挡 / 没看到**: 工具自动尝试提权, 如果看不到 UAC 框或点了"否", 之前会**直接闪退**; 现在 GUI 会**以普通权限继续启动**, 网络助手 raw 模式会自动回退 UDP.
+2. **企业电脑禁用了 UAC**: 用 `run_nouac.bat` 启动, 完全跳过管理员检测 (网络助手 raw 模式会不可用, 其他 Tab 正常).
+3. **新电脑没装 Python 也没 runtime**: 工具按顺序找 `runtime_windows\python.exe` → `runtime\python.exe` → 系统 python → `py -3`, 都没找到会提示.
+4. **runtime 拷了但少了文件**: 整个 `runtime/` 目录都要拷, 不要只拷 `python.exe` (~6MB 是 Python 解释器本体, 标准库在 `runtime/Lib/`, tkinter 在 `runtime/Lib/lib-tk/`).
+5. **路径含中文/空格**: 工具内部都用 `os.path.abspath`, 应该没问题, 但**桌面/开始菜单的快捷方式路径**不要有特殊字符.
+
+排查: 在 cmd 里手动跑 `runtime\python.exe -B src\gen_inst.py` 看完整错误输出, 比双击 run.bat 看得清.
 
 ---
 
